@@ -69,6 +69,41 @@ jobs:
           cp "$D"/tokens.txt ../app/src/main/assets/asr/tokens.txt
           ls -la ../app/src/main/assets/asr
 
+      # Wake-word model (keyword spotting). Non-fatal: app falls back to text matching if this fails.
+      - name: Fetch wake word (KWS) model
+        continue-on-error: true
+        run: |
+          set -x
+          mkdir -p _kws && cd _kws
+          NAME=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          ok=0
+          for T in kws-models $(gh release list --repo k2-fsa/sherpa-onnx --limit 300 --json tagName -q '.[].tagName' | grep -i kws || true); do
+            if gh release download "$T" --repo k2-fsa/sherpa-onnx --pattern "$NAME.tar.bz2"; then ok=1; break; fi
+          done
+          test "$ok" = 1
+          tar xjf "$NAME.tar.bz2"
+          D=$(pwd)/$NAME
+          ls -la "$D"
+          test -f "$D/bpe.model"
+          pip install sherpa-onnx sentencepiece
+          cat > words.txt <<'EOT'
+          ZARA :2.0 #0.15 @zara
+          ZAARA :2.0 #0.15 @zaara
+          ZAHRA :2.0 #0.15 @zahra
+          HEY ZARA :2.0 #0.15 @hey_zara
+          EOT
+          sed -i 's/^ *//' words.txt
+          sherpa-onnx-cli text2token --tokens "$D/tokens.txt" --tokens-type bpe --bpe-model "$D/bpe.model" words.txt keywords.txt
+          cat keywords.txt
+          ENC=$(ls "$D"/encoder*int8.onnx 2>/dev/null | head -1 || true); [ -z "$ENC" ] && ENC=$(ls "$D"/encoder*.onnx | head -1)
+          DEC=$(ls "$D"/decoder*int8.onnx 2>/dev/null | head -1 || true); [ -z "$DEC" ] && DEC=$(ls "$D"/decoder*.onnx | head -1)
+          JOI=$(ls "$D"/joiner*int8.onnx 2>/dev/null | head -1 || true); [ -z "$JOI" ] && JOI=$(ls "$D"/joiner*.onnx | head -1)
+          OUT=../app/src/main/assets/kws
+          mkdir -p $OUT
+          cp "$ENC" $OUT/encoder.onnx; cp "$DEC" $OUT/decoder.onnx; cp "$JOI" $OUT/joiner.onnx
+          cp "$D/tokens.txt" $OUT/tokens.txt; cp keywords.txt $OUT/keywords.txt
+          ls -la $OUT
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
