@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,6 +25,49 @@ jobs:
           else
             echo "No zip found, using repo files as they are"
           fi
+
+      # Download sherpa-onnx (native libs + Kotlin API of the SAME release) and the speech model.
+      - name: Fetch sherpa-onnx and speech model
+        run: |
+          set -e
+          TAG=$(gh release view --repo k2-fsa/sherpa-onnx --json tagName -q .tagName)
+          echo "sherpa-onnx release: $TAG"
+
+          mkdir -p _dl && cd _dl
+
+          # 1) native libs
+          gh release download "$TAG" --repo k2-fsa/sherpa-onnx --pattern '*android.tar.bz2'
+          ls -la
+          mkdir -p libs && tar xjf *android.tar.bz2 -C libs
+          SO_DIR=$(dirname "$(find libs -path '*arm64-v8a*' -name 'libsherpa-onnx-jni.so' | head -1)")
+          echo "arm64 libs in: $SO_DIR"
+          test -f "$SO_DIR/libsherpa-onnx-jni.so"
+          mkdir -p ../app/src/main/jniLibs/arm64-v8a
+          cp "$SO_DIR"/*.so ../app/src/main/jniLibs/arm64-v8a/
+
+          # 2) Kotlin API sources of the same tag
+          git clone --depth 1 --branch "$TAG" https://github.com/k2-fsa/sherpa-onnx.git src
+          mkdir -p ../app/src/main/java/com/k2fsa/sherpa/onnx
+          cp src/sherpa-onnx/kotlin-api/*.kt ../app/src/main/java/com/k2fsa/sherpa/onnx/
+          ls ../app/src/main/java/com/k2fsa/sherpa/onnx/
+
+          # 3) small English streaming speech model (used for wake word "Zara" + commands)
+          gh release download asr-models --repo k2-fsa/sherpa-onnx --pattern 'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2'
+          mkdir -p model && tar xjf sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2 -C model
+          D=$(find model -maxdepth 2 -type d -name 'sherpa-onnx-streaming*' | head -1)
+          ls -la "$D"
+          ENC=$(ls "$D"/encoder*int8.onnx 2>/dev/null | head -1 || true)
+          [ -z "$ENC" ] && ENC=$(ls "$D"/encoder*.onnx | head -1)
+          DEC=$(ls "$D"/decoder*.onnx | grep -v int8 | head -1 || true)
+          [ -z "$DEC" ] && DEC=$(ls "$D"/decoder*.onnx | head -1)
+          JOI=$(ls "$D"/joiner*int8.onnx 2>/dev/null | head -1 || true)
+          [ -z "$JOI" ] && JOI=$(ls "$D"/joiner*.onnx | head -1)
+          mkdir -p ../app/src/main/assets/asr
+          cp "$ENC" ../app/src/main/assets/asr/encoder.onnx
+          cp "$DEC" ../app/src/main/assets/asr/decoder.onnx
+          cp "$JOI" ../app/src/main/assets/asr/joiner.onnx
+          cp "$D"/tokens.txt ../app/src/main/assets/asr/tokens.txt
+          ls -la ../app/src/main/assets/asr
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
