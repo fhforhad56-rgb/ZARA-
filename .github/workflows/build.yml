@@ -85,7 +85,7 @@ jobs:
           D=$(pwd)/$NAME
           ls -la "$D"
           test -f "$D/bpe.model"
-          pip install sherpa-onnx sentencepiece
+          pip install sherpa-onnx sentencepiece pypinyin
           cat > words.txt <<'EOT'
           ZARA :2.0 #0.15 @zara
           ZAARA :2.0 #0.15 @zaara
