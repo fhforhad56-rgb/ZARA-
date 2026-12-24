@@ -52,8 +52,16 @@ jobs:
           ls ../app/src/main/java/com/k2fsa/sherpa/onnx/
 
           # 3) small English streaming speech model (used for wake word "Zara" + commands)
-          gh release download asr-models --repo k2-fsa/sherpa-onnx --pattern 'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2'
-          mkdir -p model && tar xjf sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2 -C model
+          # try the bigger, more accurate model first; fall back to the small one
+          ASR_OK=0
+          for M in sherpa-onnx-streaming-zipformer-en-2023-06-26 sherpa-onnx-streaming-zipformer-en-20M-2023-02-17; do
+            if gh release download asr-models --repo k2-fsa/sherpa-onnx --pattern "$M.tar.bz2"; then
+              echo "ASR model: $M"; ASR_OK=1
+              mkdir -p model && tar xjf "$M.tar.bz2" -C model
+              break
+            fi
+          done
+          test "$ASR_OK" = 1
           D=$(find model -maxdepth 2 -type d -name 'sherpa-onnx-streaming*' | head -1)
           ls -la "$D"
           ENC=$(ls "$D"/encoder*int8.onnx 2>/dev/null | head -1 || true)
@@ -87,10 +95,9 @@ jobs:
           test -f "$D/bpe.model"
           pip install sherpa-onnx sentencepiece pypinyin
           cat > words.txt <<'EOT'
-          ZARA :2.0 #0.15 @zara
-          ZAARA :2.0 #0.15 @zaara
-          ZAHRA :2.0 #0.15 @zahra
-          HEY ZARA :2.0 #0.15 @hey_zara
+          ZERO :3.0 #0.10 @zero
+          HEY ZERO :3.0 #0.10 @hey_zero
+          OK ZERO :3.0 #0.10 @ok_zero
           EOT
           sed -i 's/^ *//' words.txt
           sherpa-onnx-cli text2token --tokens "$D/tokens.txt" --tokens-type bpe --bpe-model "$D/bpe.model" words.txt keywords.txt
@@ -102,6 +109,25 @@ jobs:
           mkdir -p $OUT
           cp "$ENC" $OUT/encoder.onnx; cp "$DEC" $OUT/decoder.onnx; cp "$JOI" $OUT/joiner.onnx
           cp "$D/tokens.txt" $OUT/tokens.txt; cp keywords.txt $OUT/keywords.txt
+          ls -la $OUT
+
+      # Offline Whisper (multilingual tiny) for commands after the wake word. Runs fully on the phone.
+      - name: Fetch offline Whisper model
+        run: |
+          set -ex
+          mkdir -p _whisper && cd _whisper
+          gh release download asr-models --repo k2-fsa/sherpa-onnx --pattern 'sherpa-onnx-whisper-tiny.tar.bz2'
+          tar xjf sherpa-onnx-whisper-tiny.tar.bz2
+          D=$(pwd)/sherpa-onnx-whisper-tiny
+          ls -la "$D"
+          ENC=$(ls "$D"/*encoder*int8.onnx | head -1)
+          DEC=$(ls "$D"/*decoder*int8.onnx | head -1)
+          TOK=$(ls "$D"/*tokens.txt | head -1)
+          OUT=../app/src/main/assets/whisper
+          mkdir -p $OUT
+          cp "$ENC" $OUT/encoder.onnx
+          cp "$DEC" $OUT/decoder.onnx
+          cp "$TOK" $OUT/tokens.txt
           ls -la $OUT
 
       - name: Set up Java 17
@@ -123,4 +149,3 @@ jobs:
         with:
           name: Zara-APK
           path: app/build/outputs/apk/debug/*.apk
-          
