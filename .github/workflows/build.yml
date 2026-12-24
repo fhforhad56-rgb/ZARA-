@@ -30,7 +30,9 @@ jobs:
       - name: Fetch sherpa-onnx and speech model
         run: |
           set -e
-          TAG=$(gh release view --repo k2-fsa/sherpa-onnx --json tagName -q .tagName)
+          # newest STABLE release (vX.Y.Z). "latest" can be a nightly build without Android files.
+          TAG=$(gh release list --repo k2-fsa/sherpa-onnx --limit 100 --json tagName -q '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          test -n "$TAG"
           echo "sherpa-onnx release: $TAG"
 
           mkdir -p _dl && cd _dl
